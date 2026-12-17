@@ -11,6 +11,7 @@ pub struct WorkStats {
     pub paid_leave_minutes: i64,
     pub sick_leave_minutes: i64,
     pub national_holiday_minutes: i64,
+    pub local_holiday_minutes: i64,
     pub worked_days: u32,
     pub office_days: u32,
     pub remote_days: u32,
@@ -19,6 +20,7 @@ pub struct WorkStats {
     pub paid_leave_days: u32,
     pub sick_leave_days: u32,
     pub national_holiday_days: u32,
+    pub local_holiday_days: u32,
 }
 
 impl WorkStats {
@@ -27,6 +29,7 @@ impl WorkStats {
             + self.paid_leave_minutes
             + self.sick_leave_minutes
             + self.national_holiday_minutes
+            + self.local_holiday_minutes
     }
 
     pub fn balance_minutes(&self) -> i64 {

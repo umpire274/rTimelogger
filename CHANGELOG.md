@@ -1,5 +1,32 @@
 # Changelog
 
+## [v0.9.2]
+
+### Added
+
+- Added `L` (Local Holiday) for municipal and other local public holidays.
+- Added CSV and JSON import support for `L`.
+- Added local-holiday minutes and day counts to the statistics tables.
+- Added tests for local-holiday parsing, statistics, migration and reclassification.
+
+### CLI / UX
+
+- Display local holidays with a fir-green background and white text.
+- Show imported local-holiday names in the standard and compact list views.
+- Allow an existing holiday marker to be reclassified with `add <date> --edit --pos L`, preserving its source and name.
+
+### Changed
+
+- Sick-leave ranges skip local holidays as well as national holidays and weekends.
+- Calendar imports preserve existing holiday and sick-leave markers, including when `--replace` is used.
+- Statistics include local-holiday credit in recognized time and count local-holiday days in the total.
+
+### Database migration
+
+- The SQLite position constraint now accepts `L`. Existing event data is retained.
+- Before using `L` with an existing database, back it up and run `rtimelogger db --migrate`.
+- Previously imported holidays retain their original category until explicitly reclassified.
+
 ## [v0.9.1] - 2026-09-04
 
 ### ✨ Added

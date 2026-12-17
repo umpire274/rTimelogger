@@ -4,6 +4,7 @@ use crate::core::stats::calculate;
 use crate::db::pool::DbPool;
 use crate::db::queries::events::load_events_by_range;
 use crate::errors::{AppError, AppResult};
+use crate::models::location::Location;
 use crate::models::work_stats::WorkStats;
 use crate::utils::colors;
 use crate::utils::time::format_minutes;
@@ -103,17 +104,10 @@ fn row(values: &[String], widths: &[usize], alignments: &[Alignment], styles: &[
 }
 
 fn print_table(rows: &[WorkStats]) {
-    let time_widths = [9, 8, 8, 10, 10, 12, 10, 9];
-    let time_alignments = [
-        Alignment::Left,
-        Alignment::Right,
-        Alignment::Right,
-        Alignment::Right,
-        Alignment::Right,
-        Alignment::Right,
-        Alignment::Right,
-        Alignment::Right,
-    ];
+    let time_widths = [9, 8, 8, 10, 10, 12, 13, 10, 9];
+    let mut time_alignments = [Alignment::Right; 9];
+    time_alignments[0] = Alignment::Left;
+    let local_color = Location::LocalHoliday.color();
 
     println!("{}", outer_border('╭', '╮', &time_widths));
     println!(
@@ -121,7 +115,7 @@ fn print_table(rows: &[WorkStats]) {
         title_row(
             "WORK TIME · Expected and recognized hours",
             &time_widths,
-            TITLE_WORK,
+            TITLE_WORK
         )
     );
     println!("{}", border('├', '┬', '┤', &time_widths));
@@ -135,12 +129,13 @@ fn print_table(rows: &[WorkStats]) {
                 "Paid Leave".into(),
                 "Sick Leave".into(),
                 "Nat. Holiday".into(),
+                "Local Holiday".into(),
                 "Recognized".into(),
                 "Balance".into(),
             ],
             &time_widths,
             &time_alignments,
-            &[BOLD_CYAN; 8],
+            &[BOLD_CYAN; 9],
         )
     );
     println!("{}", border('├', '┼', '┤', &time_widths));
@@ -157,6 +152,7 @@ fn print_table(rows: &[WorkStats]) {
                     duration(stats.paid_leave_minutes),
                     duration(stats.sick_leave_minutes),
                     duration(stats.national_holiday_minutes),
+                    duration(stats.local_holiday_minutes),
                     duration(stats.recognized_minutes()),
                     signed_duration(balance),
                 ],
@@ -169,6 +165,7 @@ fn print_table(rows: &[WorkStats]) {
                     colors::MAGENTA,
                     colors::GREY,
                     colors::RED,
+                    local_color,
                     colors::RESET,
                     colors::color_for_surplus(balance),
                 ],
@@ -176,45 +173,26 @@ fn print_table(rows: &[WorkStats]) {
         );
     }
 
-    let total = rows.iter().fold(
-        (
-            0_i64, 0_i64, 0_i64, 0_i64, 0_i64, 0_u32, 0_u32, 0_u32, 0_u32,
-        ),
-        |acc, row| {
-            (
-                acc.0 + row.expected_minutes,
-                acc.1 + row.worked_minutes,
-                acc.2 + row.paid_leave_minutes,
-                acc.3 + row.sick_leave_minutes,
-                acc.4 + row.national_holiday_minutes,
-                acc.5 + row.worked_days,
-                acc.6 + row.paid_leave_days,
-                acc.7 + row.sick_leave_days,
-                acc.8 + row.national_holiday_days,
-            )
-        },
-    );
-    let recognized = total.1 + total.2 + total.3 + total.4;
-    let average = if total.5 > 0 {
-        duration(total.1 / i64::from(total.5))
-    } else {
-        "-".into()
-    };
-    let total_balance = recognized - total.0;
-
+    let sum_minutes = |get: fn(&WorkStats) -> i64| rows.iter().map(get).sum::<i64>();
+    let sum_days = |get: fn(&WorkStats) -> u32| rows.iter().map(get).sum::<u32>();
+    let expected = sum_minutes(|s| s.expected_minutes);
+    let worked = sum_minutes(|s| s.worked_minutes);
+    let recognized = sum_minutes(WorkStats::recognized_minutes);
+    let balance = recognized - expected;
     println!("{}", border('├', '┼', '┤', &time_widths));
     println!(
         "{}",
         row(
             &[
                 "TOTAL".into(),
-                duration(total.0),
-                duration(total.1),
-                duration(total.2),
-                duration(total.3),
-                duration(total.4),
+                duration(expected),
+                duration(worked),
+                duration(sum_minutes(|s| s.paid_leave_minutes)),
+                duration(sum_minutes(|s| s.sick_leave_minutes)),
+                duration(sum_minutes(|s| s.national_holiday_minutes)),
+                duration(sum_minutes(|s| s.local_holiday_minutes)),
                 duration(recognized),
-                signed_duration(total_balance),
+                signed_duration(balance),
             ],
             &time_widths,
             &time_alignments,
@@ -225,38 +203,22 @@ fn print_table(rows: &[WorkStats]) {
                 BOLD,
                 BOLD,
                 BOLD,
+                local_color,
                 BOLD,
-                colors::color_for_surplus(total_balance),
+                colors::color_for_surplus(balance),
             ],
         )
     );
     println!("{}", border('╰', '┴', '╯', &time_widths));
 
-    let office_days = rows.iter().map(|stats| stats.office_days).sum::<u32>();
-    let remote_days = rows.iter().map(|stats| stats.remote_days).sum::<u32>();
-    let onsite_days = rows.iter().map(|stats| stats.onsite_days).sum::<u32>();
-    let mixed_days = rows.iter().map(|stats| stats.mixed_days).sum::<u32>();
-    let covered_days = total.5 + total.6 + total.7 + total.8;
-
-    let day_widths = [9, 3, 3, 3, 3, 3, 3, 3, 5, 8];
-    let day_alignments = [
-        Alignment::Left,
-        Alignment::Right,
-        Alignment::Right,
-        Alignment::Right,
-        Alignment::Right,
-        Alignment::Right,
-        Alignment::Right,
-        Alignment::Right,
-        Alignment::Right,
-        Alignment::Right,
-    ];
-
+    let day_widths = [9, 3, 3, 3, 3, 3, 3, 3, 3, 5, 8];
+    let mut day_alignments = [Alignment::Right; 11];
+    day_alignments[0] = Alignment::Left;
     println!();
     println!("{}", outer_border('╭', '╮', &day_widths));
     println!(
         "{}",
-        title_row("DAYS · Distribution by category", &day_widths, TITLE_DAYS,)
+        title_row("DAYS · Distribution by category", &day_widths, TITLE_DAYS)
     );
     println!("{}", border('├', '┬', '┤', &day_widths));
     println!(
@@ -271,17 +233,23 @@ fn print_table(rows: &[WorkStats]) {
                 "H".into(),
                 "S".into(),
                 "N".into(),
+                "L".into(),
                 "Total".into(),
                 "Avg/day".into(),
             ],
             &day_widths,
             &day_alignments,
-            &[BOLD_CYAN; 10],
+            &[BOLD_CYAN; 11],
         )
     );
     println!("{}", border('├', '┼', '┤', &day_widths));
 
     for stats in rows {
+        let covered = stats.worked_days
+            + stats.paid_leave_days
+            + stats.sick_leave_days
+            + stats.national_holiday_days
+            + stats.local_holiday_days;
         println!(
             "{}",
             row(
@@ -294,11 +262,8 @@ fn print_table(rows: &[WorkStats]) {
                     stats.paid_leave_days.to_string(),
                     stats.sick_leave_days.to_string(),
                     stats.national_holiday_days.to_string(),
-                    (stats.worked_days
-                        + stats.paid_leave_days
-                        + stats.sick_leave_days
-                        + stats.national_holiday_days)
-                        .to_string(),
+                    stats.local_holiday_days.to_string(),
+                    covered.to_string(),
                     stats
                         .average_worked_minutes()
                         .map(duration)
@@ -315,6 +280,7 @@ fn print_table(rows: &[WorkStats]) {
                     colors::MAGENTA,
                     colors::GREY,
                     colors::RED,
+                    local_color,
                     colors::RESET,
                     colors::RESET,
                 ],
@@ -322,29 +288,40 @@ fn print_table(rows: &[WorkStats]) {
         );
     }
 
+    let worked_days = sum_days(|s| s.worked_days);
+    let paid_days = sum_days(|s| s.paid_leave_days);
+    let sick_days = sum_days(|s| s.sick_leave_days);
+    let national_days = sum_days(|s| s.national_holiday_days);
+    let local_days = sum_days(|s| s.local_holiday_days);
+    let average = if worked_days > 0 {
+        duration(worked / i64::from(worked_days))
+    } else {
+        "-".into()
+    };
     println!("{}", border('├', '┼', '┤', &day_widths));
     println!(
         "{}",
         row(
             &[
                 "TOTAL".into(),
-                office_days.to_string(),
-                remote_days.to_string(),
-                onsite_days.to_string(),
-                mixed_days.to_string(),
-                total.6.to_string(),
-                total.7.to_string(),
-                total.8.to_string(),
-                covered_days.to_string(),
+                sum_days(|s| s.office_days).to_string(),
+                sum_days(|s| s.remote_days).to_string(),
+                sum_days(|s| s.onsite_days).to_string(),
+                sum_days(|s| s.mixed_days).to_string(),
+                paid_days.to_string(),
+                sick_days.to_string(),
+                national_days.to_string(),
+                local_days.to_string(),
+                (worked_days + paid_days + sick_days + national_days + local_days).to_string(),
                 average,
             ],
             &day_widths,
             &day_alignments,
-            &[BOLD; 10],
+            &[BOLD; 11],
         )
     );
     println!("{}", border('╰', '┴', '╯', &day_widths));
     println!(
-        "\nO=Office · R=Remote · C=On-site · M=Mixed · H=Paid Leave · S=Sick Leave · N=National Holiday"
+        "\nO=Office · R=Remote · C=On-site · M=Mixed · H=Paid Leave · S=Sick Leave · N=National Holiday · L=Local Holiday"
     );
 }

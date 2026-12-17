@@ -58,7 +58,7 @@ pub fn handle(cmd: &Commands, cfg: &crate::config::Config) -> AppResult<()> {
         let pos_final = match pos {
             Some(code) => Location::from_code(code).ok_or_else(|| {
                 AppError::InvalidPosition(format!(
-                    "Invalid location code '{}'. Use a valid code such as 'office', 'remote', 'customer', ...",
+                    "Invalid location code '{}'. Use O, R, C, M, H, S, N or L.",
                     code
                 ))
             })?,

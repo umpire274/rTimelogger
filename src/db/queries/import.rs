@@ -3,8 +3,7 @@ use rusqlite::{Connection, params};
 
 use crate::errors::AppResult;
 
-/// True se esiste già un marker Holiday/NationalHoliday per quel giorno.
-/// Marker = evento IN alle 00:00 con position in ('H','N').
+/// Return true for an existing holiday marker or sick leave.
 pub fn day_marker_exists(conn: &Connection, date: &NaiveDate) -> AppResult<bool> {
     let date_str = date.format("%Y-%m-%d").to_string();
 
@@ -13,9 +12,7 @@ pub fn day_marker_exists(conn: &Connection, date: &NaiveDate) -> AppResult<bool>
         SELECT COUNT(1)
         FROM events
         WHERE date = ?1
-          AND time = '00:00'
-          AND kind = 'in'
-          AND position IN ('H','N')
+          AND position IN ('H','N','L','S')
         "#,
         params![date_str],
         |row| row.get(0),
@@ -24,7 +21,7 @@ pub fn day_marker_exists(conn: &Connection, date: &NaiveDate) -> AppResult<bool>
     Ok(count > 0)
 }
 
-/// True se la data contiene eventi lavorativi (non marker H/N).
+/// Return true if the date contains work events.
 pub fn date_has_work_events(conn: &Connection, date: &NaiveDate) -> AppResult<bool> {
     let date_str = date.format("%Y-%m-%d").to_string();
 
@@ -33,7 +30,7 @@ pub fn date_has_work_events(conn: &Connection, date: &NaiveDate) -> AppResult<bo
         SELECT COUNT(1)
         FROM events
         WHERE date = ?1
-          AND position NOT IN ('H','N')
+          AND position NOT IN ('H','N','L','S')
         "#,
         params![date_str],
         |row| row.get(0),

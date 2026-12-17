@@ -2,7 +2,6 @@ use chrono::NaiveDate;
 use rusqlite::{Connection, params};
 
 use crate::errors::{AppError, AppResult};
-use crate::models::location::Location;
 
 use super::events::map_row;
 
@@ -26,15 +25,13 @@ pub fn recalc_pairs_for_date(conn: &Connection, date: &NaiveDate) -> AppResult<(
         return Ok(());
     }
 
-    // ✅ Day-marker handling (Holiday OR NationalHoliday)
-    let has_marker = events
-        .iter()
-        .any(|e| e.location == Location::Holiday || e.location == Location::NationalHoliday);
+    // Holiday markers cannot coexist with work pairs.
+    let has_marker = events.iter().any(|e| e.location.is_holiday_marker());
 
     if has_marker {
         if events.len() > 1 {
             return Err(AppError::InvalidTime(format!(
-                "Invalid sequence on {}: Holiday/NationalHoliday cannot coexist with IN/OUT events.",
+                "Invalid sequence on {}: Holiday markers cannot coexist with IN/OUT events.",
                 date_str
             )));
         }

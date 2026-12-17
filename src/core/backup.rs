@@ -132,7 +132,7 @@ fn compress_backup(path: &Path) -> AppResult<PathBuf> {
     let file = fs::File::create(&zip_path).map_err(AppError::Io)?;
     let mut zip = ZipWriter::new(file);
 
-    let options: FileOptions<'_, ()> =
+    let options: FileOptions<'_, '_, ()> =
         FileOptions::default().compression_method(zip::CompressionMethod::Deflated);
 
     // Add the file to zip

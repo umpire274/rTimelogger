@@ -1,58 +1,64 @@
-<h1 style={text-align:"left"}>
+<h1>
   <img src="res/rtimelogger.svg" width="90" alt="rTimelogger logo" />
   rTimelogger
 </h1>
 
-[![Build Status](https://github.com/umpire274/rTimelogger/actions/workflows/ci.yml/badge.svg)](https://github.com/umpire274/rTimelogger/actions/workflows/ci.yml)
-[![Latest Release](https://img.shields.io/github/v/release/umpire274/rTimelogger)](https://github.com/umpire274/rTimelogger/releases)
-[![codecov](https://codecov.io/gh/umpire274/rTimelogger/graph/badge.svg)](https://codecov.io/gh/umpire274/rTimelogger)
-[![License: MIT](https://img.shields.io/badge/License-MIT-yellow.svg)](LICENSE)
+**Version 0.9.2** · Cross-platform working-time tracker for the command line
 
-**rTimelogger** is a cross-platform command-line application for recording working time with IN/OUT events, tracking
-work locations and protected absences, and calculating expected time, daily balance, and aggregated statistics. Data is
-stored locally in SQLite.
+rTimelogger records IN/OUT events, work locations, breaks and absences in a local SQLite database. It displays daily balances and aggregates working time by week, month or year.
 
-## What's new in v0.9.1
+[Source repository](https://astronavis.duckdns.org/umpire274/rTimelogger.git) · [Changelog](CHANGELOG.md) · [MIT License](LICENSE)
 
-Version 0.9.1 improves the statistics introduced in v0.9.0:
+## What's new in 0.9.2
 
-- day counts for every category: `O`, `R`, `C`, `M`, `H`, `S`, and `N`;
-- automatic `Mixed` classification when a date contains multiple working locations;
-- styled Unicode tables for time totals and day distribution;
-- clearer `Paid Leave`, `Sick Leave`, and `National Holiday` terminology;
-- distinct colors, title backgrounds, and highlighted total rows;
-- `month` as the default value for `stats --group-by`;
-- no database migration required.
-
-See [CHANGELOG.md](CHANGELOG.md) for the complete release history.
+- Local holidays use the new `L` position code.
+- Local holidays have a fir-green background with white text in the terminal.
+- Calendar imports accept `L` in CSV and JSON files.
+- Statistics show local-holiday time and day counts separately.
+- An existing holiday marker can be reclassified while preserving its name and source.
+- A SQLite migration extends the allowed position codes. See [Upgrading](#upgrading) before using an existing database.
 
 ## Features
 
-- Multiple IN/OUT pairs per day
-- Office, remote, on-site, and mixed work locations
-- Paid leave, sick leave, and national holiday markers
-- Configurable work duration and lunch rules
+- Multiple IN/OUT pairs per date, with optional lunch breaks and notes
+- Office, remote, on-site and mixed work locations
+- Paid leave, sick leave, national holidays and local holidays
 - Working and non-working gaps between pairs
-- Expected exit time and daily balance
-- Weekly, monthly, and yearly statistics
-- Day counts by work-location category
-- Free-text notes attached to work pairs
-- Detailed and compact terminal views
-- CSV, JSON, XLSX, and PDF exports
-- JSON and CSV calendar-day imports
-- SQLite migrations, integrity checks, and backups
-- Internal audit log
-- Linux, macOS, and Windows support
+- Daily target times and balances
+- Weekly, monthly and yearly statistics
+- Standard, compact, detailed and raw-event views
+- CSV, JSON, XLSX and PDF exports
+- CSV and JSON calendar imports with a preview option
+- Database backups, integrity checks, migrations and an audit log
+- Linux, macOS and Windows support
 
 ## Installation
 
-### Cargo
+### Build from source
+
+Install a recent stable Rust toolchain, then clone and build the project.
 
 ```bash
-cargo install rtimelogger
+git clone https://astronavis.duckdns.org/umpire274/rTimelogger.git
+cd rTimelogger
+cargo build --release --locked
 ```
 
-### Arch Linux (AUR)
+The executable is in `target/release/` (`rtimelogger.exe` on Windows). To install it in Cargo's binary directory:
+
+```bash
+cargo install --path . --locked
+```
+
+If the package is published to crates.io, it can also be installed with:
+
+```bash
+cargo install rtimelogger --locked
+```
+
+### Arch Linux
+
+Where the AUR package is available:
 
 ```bash
 yay -S rtimelogger
@@ -60,7 +66,9 @@ yay -S rtimelogger
 paru -S rtimelogger
 ```
 
-### Homebrew (macOS and Linux)
+### Homebrew
+
+Where the Homebrew formula is available:
 
 ```bash
 brew tap umpire274/tap
@@ -69,79 +77,58 @@ brew install rtimelogger
 
 ### Debian and Ubuntu
 
-Download the `.deb` package from the GitHub Releases page, then run:
+Download the appropriate `.deb` package for your architecture. Substitute its actual filename below.
 
 ```bash
-sudo dpkg -i rtimelogger_<version>_amd64.deb
+sudo dpkg -i ./rtimelogger_0.9.2_amd64.deb
 sudo apt --fix-broken install
 ```
 
-When checksum and signature files are provided, verify the package before installation:
+### Release archives
+
+For Linux and macOS, extract the archive for your architecture and place the executable in a directory on your `PATH`. For example, with the Linux x86-64 archive:
 
 ```bash
-sha256sum -c rtimelogger_<version>_amd64.deb.sha256
-gpg --verify rtimelogger_<version>_amd64.deb.sig
+tar -xvf rtimelogger-0.9.2-x86_64-unknown-linux-gnu.tar.gz
+sudo install -m 755 rtimelogger-x86_64-unknown-linux-gnu/rtimelogger /usr/local/bin/rtimelogger
 ```
 
-### Other Linux distributions
-
-```bash
-tar -xvf rtimelogger-<version>-x86_64-unknown-linux-gnu.tar.gz
-sudo mv rtimelogger /usr/local/bin/
-```
-
-### macOS release archives
-
-Intel:
-
-```bash
-tar -xvf rtimelogger-<version>-x86_64-apple-darwin.tar.gz
-sudo mv rtimelogger /usr/local/bin/
-```
-
-Apple Silicon:
-
-```bash
-tar -xvf rtimelogger-<version>-aarch64-apple-darwin.tar.gz
-sudo mv rtimelogger /usr/local/bin/
-```
-
-### Windows
-
-Download and extract the release ZIP, then place `rtimelogger.exe` in a dedicated directory included in your user or
-system `PATH`.
+On macOS, use the `x86_64-apple-darwin` archive for Intel or `aarch64-apple-darwin` for Apple Silicon. On Windows, extract the ZIP and add the directory containing `rtimelogger.exe` to your user or system `PATH`.
 
 ## Quick start
 
-Initialize the configuration and database:
+Initialize the configuration and database.
 
 ```bash
 rtimelogger init
 ```
 
-Record a complete working day:
+Record a working day and view the current month.
 
 ```bash
 rtimelogger add 2026-09-04 --pos O --in 09:00 --lunch 30 --out 17:30
-```
-
-Show the current month:
-
-```bash
 rtimelogger list
 ```
 
-Show monthly statistics for a date range:
+Check the database path and information with:
+
+```bash
+rtimelogger db --info
+```
+
+Show monthly statistics for a date range.
 
 ```bash
 rtimelogger stats --from 2026-01-01 --to 2026-12-31
 ```
 
+Use `rtimelogger --version` to check the installed version and `rtimelogger <command> --help` for command options.
+
 ## Configuration
 
-The default configuration file is created by `rtimelogger init`.
+The configuration file is `rtimelogger.conf`. By default it is stored in `~/.rtimelogger/` on Linux and macOS, and in `%APPDATA%\rtimelogger\` on Windows.
 
-Example:
+Example configuration:
 
 ```yaml
 database: /home/user/.rtimelogger/rtimelogger.sqlite
@@ -154,423 +141,214 @@ separator_char: "-"
 show_weekday: None
 ```
 
-Supported `show_weekday` values are `None`, `Short`, `Medium`, and `Long`.
-
-Inspect or edit the configuration:
+The `database` value selects the SQLite file. The `min_work_duration` value sets the contractual work time used in statistics. Supported weekday display modes are `None`, `Short`, `Medium` and `Long`.
 
 ```bash
 rtimelogger config --print
 rtimelogger config --check
 rtimelogger config --edit
+rtimelogger config --edit --editor vim
 rtimelogger config --migrate
 ```
 
-Specify a different editor when required:
+Override the configured database for a command with the global `--db` option.
 
 ```bash
-rtimelogger config --edit --editor vim
+rtimelogger --db /custom/path/rtimelogger.sqlite db --info
 ```
-
-Override the database for any command:
-
-```bash
-rtimelogger --db /custom/path/rtimelogger.sqlite list
-```
-
-On Windows:
 
 ```powershell
-rtimelogger.exe --db C:\Data\rtimelogger.sqlite list
+rtimelogger.exe --db C:\Data\rtimelogger.sqlite db --info
 ```
 
 ## Position codes
 
-Each date is classified using one of the following codes:
+| Code | Name | Meaning |
+| --- | --- | --- |
+| `O` | Office | Work from the office |
+| `R` | Remote | Remote work |
+| `C` | On-site | Work at a customer site |
+| `M` | Mixed | Multiple work locations on the same date |
+| `H` | Paid Leave | Personal paid leave |
+| `S` | Sick Leave | Sick leave |
+| `N` | National Holiday | National public holiday |
+| `L` | Local Holiday | Local or municipal public holiday |
 
-| Code | Name             | Meaning                                     |
-|------|------------------|---------------------------------------------|
-| `O`  | Office           | Work performed from the office              |
-| `R`  | Remote           | Work performed remotely                     |
-| `C`  | On-site          | Work performed at a customer site           |
-| `M`  | Mixed            | Multiple work locations during the same day |
-| `H`  | Paid Leave       | Personal paid leave                         |
-| `S`  | Sick Leave       | Contractually protected sick leave          |
-| `N`  | National Holiday | Public or national holiday                  |
+Codes can be entered in uppercase or lowercase. `H`, `S`, `N` and `L` are day markers and do not require IN/OUT times. Statistics classify a working date with multiple work locations as `M` and count it once.
 
-`O`, `R`, `C`, and `M` represent worked days. `H`, `S`, and `N` are marker days and do not require IN/OUT times.
-
-## Commands
-
-| Command  | Description                             |
-|----------|-----------------------------------------|
-| `init`   | Initialize configuration and database   |
-| `add`    | Add or edit events, markers, and notes  |
-| `list`   | Display daily sessions or raw events    |
-| `stats`  | Display aggregated work statistics      |
-| `del`    | Delete a day or a selected pair         |
-| `backup` | Create a database backup                |
-| `export` | Export stored sessions                  |
-| `import` | Import calendar days from JSON or CSV   |
-| `db`     | Run database maintenance commands       |
-| `config` | Inspect, edit, or migrate configuration |
-| `log`    | Display the internal audit log          |
-
-Run `rtimelogger <command> --help` for the complete option list.
-
-## Adding and editing data
+## Recording and editing
 
 ### Working sessions
 
-Add IN and OUT events together or separately:
+Add a complete pair or record IN and OUT separately.
 
 ```bash
 rtimelogger add 2026-09-04 --pos O --in 09:00 --lunch 30 --out 17:30
-rtimelogger add 2026-09-04 --pos O --in 09:00
-rtimelogger add 2026-09-04 --out 17:30
+rtimelogger add 2026-09-07 --pos R --in 09:00
+rtimelogger add 2026-09-07 --out 17:30
 ```
 
-Use lowercase or uppercase position codes:
+A date can contain several pairs. The interval between an OUT and the next IN is normally a non-working gap. Mark the preceding OUT with `--work-gap` to count the gap as working time.
 
 ```bash
-rtimelogger add 2026-09-04 --pos r --in 09:00 --out 17:30
+rtimelogger add 2026-09-08 --pos O --in 09:00 --out 12:00 --work-gap
+rtimelogger add 2026-09-08 --pos R --in 13:00 --out 17:30
 ```
 
-### Multiple pairs and gaps
-
-A date can contain multiple IN/OUT pairs. A gap normally represents non-working time. Mark the preceding OUT event with
-`--work-gap` when the interval before the next IN must count as worked time:
-
-```bash
-rtimelogger add 2026-09-04 --pos O --in 09:00 --out 12:00 --work-gap
-rtimelogger add 2026-09-04 --pos R --in 13:00 --out 17:30
-```
-
-Edit the flag later with `--work-gap` or `--no-work-gap`:
-
-```bash
-rtimelogger add 2026-09-04 --edit --pair 1 --work-gap
-rtimelogger add 2026-09-04 --edit --pair 1 --no-work-gap
-```
-
-When a date contains more than one working location, statistics classify it as `M` (Mixed) and count the date only once.
-
-### Editing a pair
+Edit a selected pair or the last pair on a date.
 
 ```bash
 rtimelogger add 2026-09-04 --edit --pair 1 --in 08:45 --out 17:45
-```
-
-When `--pair` is omitted in edit mode, rTimelogger edits the last available pair:
-
-```bash
 rtimelogger add 2026-09-04 --edit --out 18:00
+rtimelogger add 2026-09-08 --edit --pair 1 --no-work-gap
 ```
 
-### Notes
-
-Attach a note when adding or editing a pair:
+Attach notes when adding or editing a pair. Notes appear in the detailed view and do not affect time calculations.
 
 ```bash
-rtimelogger add 2026-09-04 --in 09:00 --notes "Planning and backlog review"
-rtimelogger add 2026-09-04 --edit --pair 1 --notes "Extended debugging session"
-rtimelogger add 2026-09-04 --edit --notes "End-of-day summary"
+rtimelogger add 2026-09-09 --pos R --in 09:00 --out 17:30 --notes "Planning"
+rtimelogger add 2026-09-09 --edit --pair 1 --notes "Planning and review"
 ```
 
-Notes do not affect time calculations and appear only in detailed output.
-
-### Paid leave
+### Day markers
 
 ```bash
-rtimelogger add 2026-09-07 --pos H
+rtimelogger add 2026-09-10 --pos H
+rtimelogger add 2026-09-11 --pos S
+rtimelogger add 2026-12-25 --pos N
+rtimelogger add 2027-06-29 --pos L
 ```
 
-Do not provide `--in`, `--out`, `--lunch`, or gap options for a marker day.
-
-### Sick leave
-
-Single date:
-
-```bash
-rtimelogger add 2026-09-08 --pos S
-```
-
-Date range:
+Sick leave can cover a range. Weekends, national and local holidays, and dates that already contain events are skipped.
 
 ```bash
 rtimelogger add 2026-09-08 --pos S --to 2026-09-11
 ```
 
-For sick-leave ranges, weekends, national holidays, and dates that already contain events are skipped.
-
-### National holidays
+An existing holiday marker can be reclassified without losing its source or name. For example, change a national marker to a local one.
 
 ```bash
-rtimelogger add 2026-12-25 --pos N
+rtimelogger add 2027-06-29 --edit --pos L
 ```
 
-Paid leave, sick leave, and national holidays are neutral in daily `list` balances. In aggregated statistics, they
-fulfil the contractual time expected for the corresponding weekday.
+### Deleting data
 
-## Listing sessions
-
-Show the current month:
+Deletion requires confirmation. Omit `--pair` to delete all events for a date.
 
 ```bash
-rtimelogger list
-```
-
-Select a year, month, date, custom range, or all stored data:
-
-```bash
-rtimelogger list --period 2026
-rtimelogger list --period 2026-09
-rtimelogger list --period 2026-09-04
-rtimelogger list --period 2026-09-01:2026-09-30
-rtimelogger list --period all
-```
-
-Show today:
-
-```bash
-rtimelogger list --today
-```
-
-Filter by position:
-
-```bash
-rtimelogger list --period 2026-09 --pos R
-```
-
-### Detailed view
-
-Detailed output shows individual pairs, lunch, position, work-gap state, and notes:
-
-```bash
-rtimelogger list --today --details
-rtimelogger list --period 2026-09-04 --details
-```
-
-`--details` is valid only with `--today` or a single-date `--period`.
-
-### Compact view
-
-```bash
-rtimelogger list --period 2026-09 --compact
-```
-
-`--compact` cannot be combined with `--details`.
-
-### Raw events
-
-```bash
-rtimelogger list --period 2026-09-04 --events
-rtimelogger list --period 2026-09-04 --events --pairs 2
-```
-
-## Work statistics
-
-The `stats` command reports an inclusive date range:
-
-```bash
-rtimelogger stats --from 2026-01-01 --to 2026-12-31
-```
-
-The default grouping is `month`. Override it with:
-
-```bash
-rtimelogger stats --from 2026-08-01 --to 2026-09-30 --group-by week
-rtimelogger stats --from 2026-01-01 --to 2026-12-31 --group-by month
-rtimelogger stats --from 2024-01-01 --to 2026-12-31 --group-by year
-```
-
-Accepted values are:
-
-| Value   | Grouping rule                   |
-|---------|---------------------------------|
-| `week`  | ISO week, Monday through Sunday |
-| `month` | Calendar month; default         |
-| `year`  | Calendar year                   |
-
-The first and last group may be partial when the requested dates fall inside a week, month, or year.
-
-### Time statistics
-
-The first table displays:
-
-- expected contractual time;
-- actual worked time;
-- paid-leave time (`H`);
-- sick-leave time (`S`);
-- national-holiday time (`N`);
-- recognized time;
-- balance.
-
-Working gaps count as worked time; non-working gaps do not. Lunch is not part of contractual working time.
-
-```text
-recognized = worked + paid leave + sick leave + national holiday
-balance    = recognized - expected
-```
-
-Weekdays without a recorded event remain in the requested period: they contribute expected time but no recognized time,
-producing the corresponding deficit.
-
-### Day distribution
-
-The second table reports how many dates belong to each category:
-
-```text
-O = Office
-R = Remote
-C = On-site
-M = Mixed
-H = Paid Leave
-S = Sick Leave
-N = National Holiday
-```
-
-Each date belongs to exactly one category. A working date containing different locations is classified as
-`M`. Dates without records are not assigned to a category.
-
-```text
-worked_days = O + R + C + M
-total_days  = O + R + C + M + H + S + N
-```
-
-`Avg/day` is actual worked time divided by effectively worked days (`O + R + C + M`). Protected absences and national
-holidays do not lower this average.
-
-## Deleting data
-
-Delete all events for a date:
-
-```bash
+rtimelogger del 2026-09-04 --pair 1
 rtimelogger del 2026-09-04
 ```
 
-Delete a selected pair:
+## Viewing data
 
 ```bash
-rtimelogger del 2026-09-04 --pair 2
+rtimelogger list
+rtimelogger list --today
+rtimelogger list --period 2026-09
+rtimelogger list --period 2026-09-01:2026-09-30 --compact
+rtimelogger list --period 2026-09-04 --details
+rtimelogger list --period 2026-09-04 --events
 ```
 
-Deletion requires confirmation and pair identifiers are recalculated afterward.
+The default view covers the current month. A period can be a year, month, date or a colon-separated range. The detailed view is available for today or a single date. The events view prints stored events.
 
-## Backups
+## Statistics
+
+The `stats` range is inclusive. Grouping defaults to `month`; choose `week` for ISO weeks or `year` for calendar years.
 
 ```bash
-rtimelogger backup --file /absolute/path/rtimelogger.sqlite
-rtimelogger backup --file /absolute/path/rtimelogger-backup --compress
+rtimelogger stats --from 2026-01-01 --to 2026-12-31
+rtimelogger stats --from 2026-08-01 --to 2026-09-30 --group-by week
+rtimelogger stats --from 2024-01-01 --to 2026-12-31 --group-by year
 ```
 
-Compressed backups use ZIP on Windows and TAR.GZ on Linux and macOS.
+The time table shows expected, worked, paid-leave, sick-leave, national-holiday and local-holiday time, followed by recognized time and balance.
 
-## Exporting data
-
-```bash
-rtimelogger export \
-  --format xlsx \
-  --file /absolute/path/rtimelogger.xlsx \
-  --range 2026-09
+```text
+recognized = worked + paid leave + sick leave + national holiday + local holiday
+balance    = recognized - expected
 ```
 
-Supported formats:
+A marker credits the configured contractual time on weekdays. Weekend markers receive no contractual minutes. A weekday without a record contributes expected time and no recognized time. Lunch and non-working gaps are excluded from worked time; working gaps are included.
 
-- `csv`
-- `json`
-- `xlsx`
-- `pdf`
+The day-distribution table counts each recorded date once.
 
-Additional options:
+```text
+worked_days = O + R + C + M
+total_days  = O + R + C + M + H + S + N + L
+```
 
-- `--events` exports individual events;
-- `--force` overwrites an existing output file;
-- `--range` accepts the same period formats used by reporting commands.
-
-The output path must be absolute.
-
-The `export` command currently exports session data. Statistics-specific CSV and XLSX exports are planned for a later
-release.
+`Avg/day` divides worked time by worked days. Marker days do not enter that average.
 
 ## Importing calendar days
 
-Import national holidays or paid-leave markers from JSON or CSV:
+Import accepts holiday markers `H`, `N` and `L`. Preview a file before importing it.
 
 ```bash
-rtimelogger import --file holidays.json --format json --dry-run
+rtimelogger import --file holidays.csv --format csv --dry-run
 rtimelogger import --file holidays.csv --format csv --source calendar
 ```
 
-Options:
+### CSV
 
-| Option                 | Meaning                                 |
-|------------------------|-----------------------------------------|
-| `--file <FILE>`        | Input file; required                    |
-| `--format <json\|csv>` | Input format; default `json`            |
-| `--dry-run`            | Validate and preview without writing    |
-| `--replace`            | Replace conflicting dates               |
-| `--source <LABEL>`     | Store an origin label; default `import` |
+Use a header row with `date,position,name`. Dates use `YYYY-MM-DD`. The name is stored as event metadata.
 
-Use `--dry-run` before importing production data. By default, existing work dates are preserved and conflicts are
-skipped unless `--replace` is supplied.
-
-### JSON examples
-
-Root object with `holidays`:
-
-```json
-{
-  "year": 2026,
-  "holidays": [
-    {
-      "date": "2026-01-01",
-      "name": "New Year"
-    },
-    {
-      "date": "2026-01-06",
-      "name": "Epiphany"
-    }
-  ]
-}
+```csv
+date,position,name
+2027-01-01,N,Capodanno
+2027-06-02,N,Festa della Repubblica
+2027-06-29,L,SS Pietro e Paolo (patroni di Roma)
 ```
 
-Root object with `days`:
+Quote names containing commas using standard CSV quoting.
+
+### JSON
+
+A JSON object with `days` or `holidays`, or a root array, is accepted. An omitted `position` defaults to `N`.
 
 ```json
 {
   "days": [
     {
-      "date": "2026-05-01",
+      "date": "2027-01-01",
       "position": "N",
-      "name": "Labour Day"
+      "name": "Capodanno"
+    },
+    {
+      "date": "2027-06-29",
+      "position": "L",
+      "name": "SS Pietro e Paolo (patroni di Roma)"
     }
   ]
 }
 ```
 
-Root array:
-
-```json
-[
-  {
-    "date": "2026-12-25",
-    "name": "Christmas Day"
-  }
-]
+```bash
+rtimelogger import --file holidays.json --format json --dry-run
+rtimelogger import --file holidays.json --format json
 ```
 
-When `position` is omitted, it defaults to `N`. The optional `name` is stored as event metadata.
+Existing work events cause a conflict. The `--replace` option deletes work events on conflicting dates before inserting the holiday marker. Use it only after checking the preview. Existing holiday and sick-leave markers are preserved even with `--replace`. To change an existing holiday's category, use `add --edit --pos` as shown above.
 
-### CSV example
+## Backups and exports
 
-```csv
-date,position,name
-2026-01-01,N,New Year
-2026-01-06,N,Epiphany
-2026-04-25,N,Liberation Day
+Create a backup at a destination path. The source is the configured database or the one selected with `--db`.
+
+```bash
+rtimelogger backup --file /absolute/path/rtimelogger-backup.sqlite
+rtimelogger backup --file /absolute/path/rtimelogger-backup.sqlite --compress
 ```
 
-Imported records preserve source and format metadata for traceability.
+Compressed backups use ZIP. The command asks before overwriting an existing destination.
+
+Export stored event data to CSV, JSON, XLSX or PDF. The output path must be absolute.
+
+```bash
+rtimelogger export --format xlsx --file /absolute/path/rtimelogger.xlsx --range 2026-09
+```
+
+`--range` accepts a year, month, date or colon-separated range. Omit it to export all events. Use `--force` to overwrite an existing output file.
 
 ## Database maintenance
 
@@ -579,45 +357,35 @@ rtimelogger db --info
 rtimelogger db --check
 rtimelogger db --vacuum
 rtimelogger db --migrate
-```
-
-Database migrations preserve existing data and create automatic backups when required by the migration.
-
-## Audit log
-
-```bash
 rtimelogger log --print
-```
-
-The internal log records operations such as additions, deletions, migrations, and backups.
-
-## Validation for contributors
-
-Run the complete project checks before opening a pull request:
-
-```powershell
-.\dev_tools\build_check.ps1
-```
-
-Or run the Rust checks individually:
-
-```bash
-cargo fmt --all -- --check
-cargo test
-cargo clippy --all-targets --all-features -- -D warnings
 ```
 
 ## Upgrading
 
-Users upgrading from version 0.7.x or earlier should read
-[UPGRADE-0.7-to-0.8.md](UPGRADE-0.7-to-0.8.md) before running database migrations.
+For an existing database from 0.9.1, install the new executable, make a backup, then run the migration before using `L`.
 
-No database migration is required when upgrading from v0.9.0 to v0.9.1.
+```bash
+rtimelogger db --info
+rtimelogger backup --file /absolute/path/rtimelogger-before-0.9.2.sqlite
+rtimelogger db --migrate
+rtimelogger db --check
+```
 
-## Documentation
+The migration preserves existing events and allows `L` in the position constraint. It does not automatically reclassify previously imported national holidays. Use `add <date> --edit --pos L` for a local holiday already stored as `N`.
 
-- [CHANGELOG.md](CHANGELOG.md)
-- [Upgrade guide from 0.7 to 0.8](UPGRADE-0.7-to-0.8.md)
+Users upgrading from 0.7.x or earlier should first read the [0.7 to 0.8 upgrade guide](UPGRADE-0.7-to-0.8.md).
+
+## Development
+
+Run the Rust checks from the repository root.
+
+```bash
+cargo fmt --all -- --check
+cargo test --all
+cargo clippy --all-targets --all-features -- -D warnings
+```
+
+On Windows, the project also provides `dev_tools/build_check.ps1`.
 
 ## License
 

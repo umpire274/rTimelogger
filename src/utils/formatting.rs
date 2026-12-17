@@ -50,6 +50,12 @@ pub fn describe_position(code: &str) -> (String, &'static str) {
         "C" => ("On-site (Client)".into(), "\x1b[33m"),
         "H" => ("Holiday".into(), "\x1b[45;97;1m"),
         "M" => ("Mixed".into(), "\x1b[35m"),
+        "L" => (
+            crate::models::location::Location::LocalHoliday
+                .label()
+                .into(),
+            crate::models::location::Location::LocalHoliday.color(),
+        ),
         other => (other.to_string(), "\x1b[0m"),
     }
 }
