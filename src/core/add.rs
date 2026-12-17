@@ -9,7 +9,7 @@ use crate::models::event::{Event, EventExtras};
 use crate::models::event_type::EventType;
 use crate::models::location::Location;
 use crate::ui::messages::success;
-use crate::utils::date::{is_national_holiday, is_weekend};
+use crate::utils::date::{is_public_holiday, is_weekend};
 use chrono::{NaiveDate, NaiveTime, Timelike};
 use rusqlite::params;
 
@@ -115,7 +115,7 @@ impl AddLogic {
         let pos_final = match &pos {
             Some(code) => Location::from_code(code).ok_or_else(|| {
                 AppError::InvalidPosition(format!(
-                    "Invalid location code '{}'. Use a valid code such as 'O', 'R', 'H', 'N', 'C', 'M', 'S'.\n",
+                    "Invalid location code '{}'. Use a valid code such as 'O', 'R', 'H', 'N', 'L', 'C', 'M', 'S'.\n",
                     code
                 ))
             })?,
@@ -148,6 +148,43 @@ impl AddLogic {
             if range.is_some() {
                 return Err(AppError::InvalidArgs(
                     "--from/--to cannot be used with --edit.".into(),
+                ));
+            }
+
+            if pos.is_some() && pos_final.is_holiday_marker() {
+                if start.is_some()
+                    || end.is_some()
+                    || lunch.is_some()
+                    || work_gap.is_some()
+                    || edit_pair.is_some()
+                {
+                    return Err(AppError::InvalidArgs(
+                        "Editing a holiday marker does not accept pair or time options.".into(),
+                    ));
+                }
+                let events = load_events_by_date(pool, &date)?;
+                let mut marker = match events.as_slice() {
+                    [event] if event.kind.is_in() && event.location.is_holiday_marker() => {
+                        (*event).clone()
+                    }
+                    _ => {
+                        return Err(AppError::InvalidArgs(
+                            "Only an existing holiday marker can be reclassified as a holiday."
+                                .into(),
+                        ));
+                    }
+                };
+                marker.location = pos_final;
+                if notes.is_some() {
+                    marker.notes = notes.clone();
+                }
+                upsert_event(&pool.conn, &marker)?;
+                success(format!("Updated holiday marker on {}.\n", date));
+                return Ok(());
+            }
+            if pos.is_some() && pos_final == Location::SickLeave {
+                return Err(AppError::InvalidArgs(
+                    "A work pair cannot be converted to sick leave with --edit.".into(),
                 ));
             }
 
@@ -280,7 +317,7 @@ impl AddLogic {
 
             let mut inserted = 0usize;
             let mut skipped_weekend = 0usize;
-            let mut skipped_national = 0usize;
+            let mut skipped_holidays = 0usize;
             let mut skipped_existing = 0usize;
 
             let mut day = date;
@@ -294,9 +331,9 @@ impl AddLogic {
                     continue;
                 }
 
-                // 2) national holiday -> skip
-                if is_national_holiday(&tx, day)? {
-                    skipped_national += 1;
+                // 2) national or local holiday -> skip
+                if is_public_holiday(&tx, day)? {
+                    skipped_holidays += 1;
                     day = day
                         .succ_opt()
                         .ok_or_else(|| AppError::Other("Invalid date increment.".into()))?;
@@ -345,14 +382,14 @@ impl AddLogic {
                     success(format!("Added SICK LEAVE on {}.\n", date));
                 } else {
                     success(format!(
-                        "No Sick Leave inserted on {} (skipped: weekend={}, national_holiday={}, existing_events={}).\n",
-                        date, skipped_weekend, skipped_national, skipped_existing
+                        "No Sick Leave inserted on {} (skipped: weekend={}, holidays={}, existing_events={}).\n",
+                        date, skipped_weekend, skipped_holidays, skipped_existing
                     ));
                 }
             } else {
                 success(format!(
-                    "SICK LEAVE range {} → {}: inserted={}, skipped (weekend={}, national_holiday={}, existing_events={}).\n",
-                    date, to_date, inserted, skipped_weekend, skipped_national, skipped_existing
+                    "SICK LEAVE range {} → {}: inserted={}, skipped (weekend={}, holidays={}, existing_events={}).\n",
+                    date, to_date, inserted, skipped_weekend, skipped_holidays, skipped_existing
                 ));
             }
             return Ok(());
@@ -366,9 +403,9 @@ impl AddLogic {
         let has_events = !events_today.is_empty();
 
         // ------------------------------------------------
-        // ✅ CASE: Holiday / NationalHoliday marker day
+        // Holiday marker day
         // ------------------------------------------------
-        if pos_final == Location::Holiday || pos_final == Location::NationalHoliday {
+        if pos_final.is_holiday_marker() {
             // Marker day: do not accept time/lunch/work-gap args
             if start.is_some()
                 || end.is_some()
@@ -405,9 +442,20 @@ impl AddLogic {
             success(match pos_final {
                 Location::Holiday => format!("Added HOLIDAY on {}.\n", date_str),
                 Location::NationalHoliday => format!("Added NATIONAL HOLIDAY on {}.\n", date_str),
+                Location::LocalHoliday => format!("Added LOCAL HOLIDAY on {}.\n", date_str),
                 _ => unreachable!(),
             });
             return Ok(());
+        }
+
+        if (start.is_some() || end.is_some())
+            && events_today
+                .iter()
+                .any(|e| e.location.is_holiday_marker() || e.location == Location::SickLeave)
+        {
+            return Err(AppError::InvalidArgs(
+                "Cannot add work events to a holiday or sick-leave date.".into(),
+            ));
         }
 
         // CASE A: only lunch update
@@ -592,5 +640,57 @@ impl AddLogic {
         Err(AppError::InvalidArgs(
             "Unhandled combination of parameters.".into(),
         ))
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn reclassify_holiday_preserves_import_metadata() {
+        let mut pool = DbPool::new(":memory:").unwrap();
+        crate::db::migrate::run_pending_migrations(&pool.conn).unwrap();
+        pool.conn
+            .execute(
+                "INSERT INTO events (date, time, kind, position, source, meta, notes, created_at)
+                 VALUES ('2027-06-29', '00:00', 'in', 'N', 'import', 'SS Pietro e Paolo', 'note', 'original')",
+                [],
+            )
+            .unwrap();
+        let date = NaiveDate::from_ymd_opt(2027, 6, 29).unwrap();
+        AddLogic::apply(
+            &Config::default(),
+            &mut pool,
+            date,
+            Location::LocalHoliday,
+            None,
+            None,
+            None,
+            None,
+            true,
+            None,
+            None,
+            Some("L".into()),
+            None,
+        )
+        .unwrap();
+        let result: (String, String, String, String) = pool
+            .conn
+            .query_row(
+                "SELECT position, source, meta, notes FROM events WHERE date = '2027-06-29'",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+            )
+            .unwrap();
+        assert_eq!(
+            result,
+            (
+                "L".into(),
+                "import".into(),
+                "SS Pietro e Paolo".into(),
+                "note".into()
+            )
+        );
     }
 }

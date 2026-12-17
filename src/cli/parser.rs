@@ -87,10 +87,10 @@ pub enum Commands {
         /// Date of the event (YYYY-MM-DD)
         date: String,
 
-        /// Position (O = Office, R = Remote, H = Holiday, N = National Holiday, C = Client, M = Mixed, S = Sick Leave)
+        /// Position (O = Office, R = Remote, H = Holiday, N = National Holiday, L = Local Holiday, C = Client, M = Mixed, S = Sick Leave)
         #[arg(
             long = "pos",
-            help = "Work position: O=Office, R=Remote, H=Holiday, N=National Holiday, C=Client, M=Mixed, S=Sick Leave"
+            help = "Work position: O=Office, R=Remote, H=Holiday, N=National Holiday, L=Local Holiday, C=Client, M=Mixed, S=Sick Leave"
         )]
         pos: Option<String>,
 

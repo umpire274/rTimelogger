@@ -9,7 +9,6 @@ use crate::db::queries::import as qimp;
 use crate::errors::{AppError, AppResult};
 use crate::models::event::{Event, EventExtras};
 use crate::models::event_type::EventType;
-use crate::models::location::Location;
 
 use super::parser_csv::parse_csv_days;
 use super::parser_json::parse_json_days;
@@ -41,7 +40,7 @@ pub fn import_days_from_str(
         match row {
             Ok(day) => {
                 // Accept only day-markers
-                if day.position != Location::Holiday && day.position != Location::NationalHoliday {
+                if !day.position.is_holiday_marker() {
                     rep.invalid += 1;
                     continue;
                 }
@@ -113,7 +112,7 @@ fn apply_one(
         qimp::delete_events_for_date(conn, &day.date)?;
     }
 
-    // Insert marker at 00:00 as IN with location Holiday/NationalHoliday
+    // Insert the holiday marker at 00:00 as IN.
     let t0 = NaiveTime::from_hms_opt(0, 0, 0)
         .ok_or_else(|| AppError::InvalidArgs("Invalid midnight time".into()))?;
 
@@ -137,4 +136,51 @@ fn apply_one(
     // For markers, pair can stay 0 (recalc_pairs_for_date will keep it at 0 for marker-only days).
     rep.imported += 1;
     Ok(())
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use chrono::NaiveDate;
+
+    #[test]
+    fn local_holidays_import_from_csv_and_json() {
+        let csv = "date,position,name\n2027-06-29,L,SS Pietro e Paolo\n";
+        let json = r#"{"days":[{"date":"2027-06-29","position":"l","name":"SS Pietro e Paolo"}]}"#;
+        for parsed in [parse_csv_days(csv), parse_json_days(json)] {
+            assert_eq!(parsed.len(), 1);
+            let day = parsed.into_iter().next().unwrap().unwrap();
+            assert_eq!(
+                day.position,
+                crate::models::location::Location::LocalHoliday
+            );
+            assert_eq!(day.meta.as_deref(), Some("SS Pietro e Paolo"));
+        }
+    }
+
+    #[test]
+    fn replace_preserves_existing_local_holidays_and_sick_leave() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        crate::db::migrate::run_pending_migrations(&conn).unwrap();
+        let date = NaiveDate::from_ymd_opt(2027, 6, 29).unwrap();
+        let day = ImportDay {
+            date,
+            position: crate::models::location::Location::LocalHoliday,
+            meta: Some("SS Pietro e Paolo".into()),
+        };
+        let mut report = ImportReport::default();
+        apply_one(&conn, &day, false, "test", &mut report).unwrap();
+        apply_one(&conn, &day, true, "test", &mut report).unwrap();
+        assert_eq!(report.imported, 1);
+        assert_eq!(report.skipped_existing, 1);
+
+        conn.execute("UPDATE events SET position = 'S'", [])
+            .unwrap();
+        apply_one(&conn, &day, true, "test", &mut report).unwrap();
+        assert_eq!(report.skipped_existing, 2);
+        let position: String = conn
+            .query_row("SELECT position FROM events", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(position, "S");
+    }
 }

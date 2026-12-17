@@ -166,11 +166,11 @@ pub fn is_weekend(d: NaiveDate) -> bool {
     matches!(d.weekday(), Weekday::Sat | Weekday::Sun)
 }
 
-// helper national holiday in DB (position = 'N')
-pub fn is_national_holiday(conn: &rusqlite::Connection, d: NaiveDate) -> AppResult<bool> {
+/// Check whether the date is a national or local public holiday.
+pub fn is_public_holiday(conn: &rusqlite::Connection, d: NaiveDate) -> AppResult<bool> {
     let date_str = d.to_string();
     let exists: i64 = conn.query_row(
-        "SELECT EXISTS(SELECT 1 FROM events WHERE date = ?1 AND position = 'N' LIMIT 1)",
+        "SELECT EXISTS(SELECT 1 FROM events WHERE date = ?1 AND position IN ('N','L') LIMIT 1)",
         rusqlite::params![date_str],
         |r| r.get(0),
     )?;

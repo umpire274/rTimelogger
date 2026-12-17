@@ -69,7 +69,7 @@ fn create_events_table(conn: &Connection) -> Result<()> {
             date         TEXT NOT NULL,
             time         TEXT NOT NULL,
             kind         TEXT NOT NULL CHECK(kind IN ('in','out')),
-            position     TEXT NOT NULL DEFAULT 'O' CHECK(position IN ('O','R','H','N','C','M','S')),
+            position     TEXT NOT NULL DEFAULT 'O' CHECK(position IN ('O','R','H','N','C','M','S','L')),
             lunch_break  INTEGER NOT NULL DEFAULT 0,
             pair         INTEGER NOT NULL DEFAULT 0,
             work_gap     INTEGER NOT NULL DEFAULT 0,
@@ -357,7 +357,7 @@ fn backup_before_migration(db_path: &str) -> Result<()> {
     let mut zip = ZipWriter::new(file);
 
     // Opzioni ZIP
-    let options: FileOptions<'_, ()> =
+    let options: FileOptions<'_, '_, ()> =
         FileOptions::default().compression_method(CompressionMethod::Deflated);
 
     zip.start_file("database.sqlite", options).map_err(|e| {
@@ -394,6 +394,10 @@ fn backup_before_migration(db_path: &str) -> Result<()> {
 }
 
 fn migrate_add_work_gap_column(conn: &Connection) -> Result<(), Error> {
+    if events_has_column(conn, "work_gap")? {
+        return Ok(());
+    }
+
     let version = "20250215_0012_add_work_gap_flag";
 
     // 1) Verifica se già applicata
@@ -462,6 +466,78 @@ fn migrate_add_notes_column(conn: &Connection) -> Result<(), Error> {
     Ok(())
 }
 
+/// Extend the position constraint while retaining all existing event data.
+fn add_local_holiday_check_to_events(conn: &Connection) -> Result<()> {
+    if !events_table_exists(conn)? {
+        return Ok(());
+    }
+
+    let schema: String = conn.query_row(
+        "SELECT sql FROM sqlite_master WHERE type = 'table' AND name = 'events'",
+        [],
+        |row| row.get(0),
+    )?;
+    if schema.contains("'L'") {
+        return Ok(());
+    }
+
+    let tx = conn.unchecked_transaction()?;
+    let sequence: Option<i64> = tx
+        .query_row(
+            "SELECT seq FROM sqlite_sequence WHERE name = 'events'",
+            [],
+            |row| row.get(0),
+        )
+        .optional()?;
+
+    tx.execute_batch(
+        r#"
+        CREATE TABLE events_with_local_holidays (
+            id           INTEGER PRIMARY KEY AUTOINCREMENT,
+            date         TEXT NOT NULL,
+            time         TEXT NOT NULL,
+            kind         TEXT NOT NULL CHECK(kind IN ('in','out')),
+            position     TEXT NOT NULL DEFAULT 'O' CHECK(position IN ('O','R','H','N','C','M','S','L')),
+            lunch_break  INTEGER NOT NULL DEFAULT 0,
+            pair         INTEGER NOT NULL DEFAULT 0,
+            work_gap     INTEGER NOT NULL DEFAULT 0,
+            source       TEXT NOT NULL DEFAULT 'cli',
+            meta         TEXT DEFAULT '',
+            notes        TEXT DEFAULT '',
+            created_at   TEXT NOT NULL
+        );
+        INSERT INTO events_with_local_holidays
+            (id, date, time, kind, position, lunch_break, pair, work_gap, source, meta, notes, created_at)
+        SELECT id, date, time, kind, position, lunch_break, pair, work_gap, source, meta, notes, created_at
+        FROM events;
+        DROP TABLE events;
+        ALTER TABLE events_with_local_holidays RENAME TO events;
+        CREATE INDEX idx_events_date_time ON events(date, time);
+        CREATE INDEX idx_events_date_kind ON events(date, kind);
+        "#,
+    )?;
+
+    if let Some(sequence) = sequence {
+        tx.execute(
+            "UPDATE sqlite_sequence SET seq = MAX(seq, ?1) WHERE name = 'events'",
+            [sequence],
+        )?;
+        tx.execute(
+            "INSERT INTO sqlite_sequence (name, seq)
+             SELECT 'events', ?1 WHERE NOT EXISTS (SELECT 1 FROM sqlite_sequence WHERE name = 'events')",
+            [sequence],
+        )?;
+    }
+
+    tx.execute(
+        "INSERT INTO log (date, operation, target, message)
+         VALUES (datetime('now'), 'migration_applied', ?1, 'Added local holiday position L')",
+        ["20261217_0014_add_local_holiday"],
+    )?;
+    tx.commit()?;
+    Ok(())
+}
+
 /// Public entry point: run all pending migrations.
 ///
 /// Invocata da db::init_db().
@@ -526,6 +602,9 @@ pub fn run_pending_migrations(conn: &Connection) -> Result<()> {
     // 9) Add optional notes field to events.
     migrate_add_notes_column(conn)?;
 
+    // 10) Allow local holidays in events.position.
+    add_local_holiday_check_to_events(conn)?;
+
     Ok(())
 }
 
@@ -559,4 +638,63 @@ fn events_position_supports_sick_leave(conn: &Connection) -> Result<bool> {
 
     // Check semplice e affidabile
     Ok(sql.contains("'S'"))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn local_holiday_migration_preserves_data_and_is_idempotent() -> Result<()> {
+        let conn = Connection::open_in_memory()?;
+        ensure_log_table(&conn)?;
+        create_events_table(&conn)?;
+        let schema: String = conn.query_row(
+            "SELECT sql FROM sqlite_master WHERE name = 'events'",
+            [],
+            |row| row.get(0),
+        )?;
+        conn.execute_batch("DROP TABLE events;")?;
+        conn.execute_batch(&schema.replace("'S','L'", "'S'"))?;
+        conn.execute_batch(
+            "INSERT INTO events (id, date, time, kind, position, notes, meta, created_at)
+             VALUES (3, '2026-08-03', '00:00', 'in', 'N', 'note', 'name', 'original');
+             INSERT INTO events (id, date, time, kind, position, created_at)
+             VALUES (40, '2026-08-04', '00:00', 'in', 'S', 'original');
+             DELETE FROM events WHERE id = 40;",
+        )?;
+
+        add_local_holiday_check_to_events(&conn)?;
+        add_local_holiday_check_to_events(&conn)?;
+        let original: (String, String, String, String) = conn.query_row(
+            "SELECT position, notes, meta, created_at FROM events WHERE id = 3",
+            [],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )?;
+        assert_eq!(
+            original,
+            ("N".into(), "note".into(), "name".into(), "original".into())
+        );
+        conn.execute(
+            "INSERT INTO events (date, time, kind, position, created_at)
+             VALUES ('2026-08-05', '00:00', 'in', 'L', 'new')",
+            [],
+        )?;
+        assert_eq!(conn.last_insert_rowid(), 41);
+        assert!(
+            conn.execute(
+                "INSERT INTO events (date, time, kind, position, created_at)
+                 VALUES ('2026-08-06', '00:00', 'in', 'X', 'new')",
+                [],
+            )
+            .is_err()
+        );
+        let migrations: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM log WHERE target = '20261217_0014_add_local_holiday'",
+            [],
+            |row| row.get(0),
+        )?;
+        assert_eq!(migrations, 1);
+        Ok(())
+    }
 }

@@ -507,10 +507,7 @@ fn print_daily_row(
     let mut surplus_display = "-".to_string();
     let mut surplus_color = colors::GREY;
 
-    let is_marker_day = matches!(
-        day_position,
-        Location::Holiday | Location::NationalHoliday | Location::SickLeave
-    );
+    let is_marker_day = day_position.is_holiday_marker() || day_position == Location::SickLeave;
 
     if !is_marker_day {
         let first_in = timeline.pairs[0].in_event.timestamp();
@@ -571,7 +568,10 @@ fn print_daily_row(
         }
     }
 
-    if day_position == Location::NationalHoliday {
+    if matches!(
+        day_position,
+        Location::NationalHoliday | Location::LocalHoliday
+    ) {
         let twidth = daily_table_width(wd_mode);
 
         // prefisso “plain” (senza colori) uguale a ciò che stampi prima del meta
@@ -754,7 +754,10 @@ fn print_daily_row_compact(
             dw = dw
         );
         return Some(0);
-    } else if day_position == Location::NationalHoliday {
+    } else if matches!(
+        day_position,
+        Location::NationalHoliday | Location::LocalHoliday
+    ) {
         let twidth = compact_table_width(wd_mode);
 
         let plain_prefix = format!("{:<dw$} | {:<16} | ", date_str, pos_label, dw = dw);

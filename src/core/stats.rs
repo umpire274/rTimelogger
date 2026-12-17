@@ -51,6 +51,7 @@ pub fn calculate(
             paid_leave_minutes: 0,
             sick_leave_minutes: 0,
             national_holiday_minutes: 0,
+            local_holiday_minutes: 0,
             worked_days: 0,
             office_days: 0,
             remote_days: 0,
@@ -59,6 +60,7 @@ pub fn calculate(
             paid_leave_days: 0,
             sick_leave_days: 0,
             national_holiday_days: 0,
+            local_holiday_days: 0,
         });
         stats.period_end = day;
 
@@ -67,11 +69,9 @@ pub fn calculate(
         }
 
         if let Some(day_events) = events_by_date.get(&day) {
-            let marker = day_events.iter().find_map(|event| match event.location {
-                Location::Holiday | Location::NationalHoliday | Location::SickLeave => {
-                    Some(event.location)
-                }
-                _ => None,
+            let marker = day_events.iter().find_map(|event| {
+                (event.location.is_holiday_marker() || event.location == Location::SickLeave)
+                    .then_some(event.location)
             });
 
             match marker {
@@ -82,6 +82,10 @@ pub fn calculate(
                 Some(Location::SickLeave) => {
                     stats.sick_leave_days += 1;
                     stats.sick_leave_minutes += contractual_credit(day, contractual_minutes);
+                }
+                Some(Location::LocalHoliday) => {
+                    stats.local_holiday_days += 1;
+                    stats.local_holiday_minutes += contractual_credit(day, contractual_minutes);
                 }
                 Some(Location::NationalHoliday) => {
                     stats.national_holiday_days += 1;
@@ -96,9 +100,7 @@ pub fn calculate(
                             Location::Remote => stats.remote_days += 1,
                             Location::OnSite => stats.onsite_days += 1,
                             Location::Mixed => stats.mixed_days += 1,
-                            Location::Holiday | Location::NationalHoliday | Location::SickLeave => {
-                                unreachable!("marker handled above")
-                            }
+                            _ => unreachable!("marker handled above"),
                         }
                         stats.worked_minutes += timeline.total_worked_minutes
                             + timeline
@@ -132,7 +134,7 @@ fn classify_workday(events: &[Event]) -> Location {
             Location::Remote => remote = true,
             Location::OnSite => onsite = true,
             Location::Mixed => mixed = true,
-            Location::Holiday | Location::NationalHoliday | Location::SickLeave => {}
+            _ => {}
         }
     }
 
@@ -230,6 +232,27 @@ mod tests {
             ),
             (1, 1, 1)
         );
+    }
+
+    #[test]
+    fn local_holidays_credit_only_contractual_days() {
+        let monday = NaiveDate::from_ymd_opt(2026, 8, 3).unwrap();
+        let sunday = NaiveDate::from_ymd_opt(2026, 8, 9).unwrap();
+        let events = vec![
+            event(monday, "00:00", EventType::In, Location::LocalHoliday),
+            event(sunday, "00:00", EventType::In, Location::LocalHoliday),
+        ];
+        let stats = calculate(
+            &events,
+            monday,
+            sunday,
+            StatsGrouping::Week,
+            &Config::default(),
+        )
+        .unwrap();
+        assert_eq!(stats[0].local_holiday_days, 2);
+        assert_eq!(stats[0].local_holiday_minutes, 480);
+        assert_eq!(stats[0].recognized_minutes(), 480);
     }
 
     #[test]
