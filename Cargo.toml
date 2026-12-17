@@ -11,10 +11,13 @@ keywords = ["timelog", "work-tracking", "cli", "productivity", "sqlite"]
 categories = ["command-line-utilities", "date-and-time", "database"]
 include = [
     "src/**/*",
+    "build.rs",
+    "res/**/*",
     "Cargo.toml",
     "README.md",
     "LICENSE",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "UPGRADE-0.7-to-0.8.md"
 ]
 
 [build-dependencies]
@@ -30,20 +33,18 @@ Icon = "res/rtimelogger.ico"
 
 [dependencies]
 rusqlite = { version = "0.44.0", features = ["bundled"] }
-clap = { version = "4.6.6", features = ["derive"] }
-serde = { version = "1.0.229", features = ["derive"] }
+clap = { version = "4.6.10", features = ["derive"] }
+serde = { version = "1.0.230", features = ["derive"] }
 serde_yaml = "0.9.33"
-serde_json = "1.0.151"
+serde_json = "1.0.157"
 zip = "9.9.0"
-flate2 = "1.1.11"
 csv = "1.4.0"
 rust_xlsxwriter = "0.106.0"
-unicode-width = "0.2.2"
+unicode-width = "0.2.3"
 pdf-writer = "0.16.0"
 dirs = "7.0.0"
 thiserror = "2.0.21"
 chrono = { version = "0.4.46", features = ["serde"] }
-time = "0.3.55"
 ansi_term = "0.12.1"
 regex = "1.13.2"
 textwrap = "0.16.4"
