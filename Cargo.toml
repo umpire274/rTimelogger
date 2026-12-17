@@ -11,10 +11,13 @@ keywords = ["timelog", "work-tracking", "cli", "productivity", "sqlite"]
 categories = ["command-line-utilities", "date-and-time", "database"]
 include = [
     "src/**/*",
+    "build.rs",
+    "res/**/*",
     "Cargo.toml",
     "README.md",
     "LICENSE",
-    "CHANGELOG.md"
+    "CHANGELOG.md",
+    "UPGRADE-0.7-to-0.8.md"
 ]
 
 [build-dependencies]
